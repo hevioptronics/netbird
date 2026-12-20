@@ -69,12 +69,18 @@ jobs:
           COMMIT: ${{ steps.ctx.outputs.commit }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          for variant in "" "-rootless"; do
+          build() {
             docker buildx build --platform linux/amd64,linux/arm64 \
-              -f "client/Dockerfile$variant" \
+              -f "client/Dockerfile$1" \
               --label "org.opencontainers.image.revision=$COMMIT" \
               --label "org.opencontainers.image.version=$TAG" \
               --label "org.opencontainers.image.source=$SOURCE" \
-              --tag "$IMAGE:$TAG$variant" \
-              --push ctx
-          done
+              --tag "$IMAGE:$TAG$1" "${@:2}" ctx
+          }
+          # Build both before pushing either: a failed second build after the first push
+          # would leave a tag that a rerun refuses to overwrite.
+          build ""
+          build "-rootless"
+          # From the build cache.
+          build "" --push
+          build "-rootless" --push
