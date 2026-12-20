@@ -1,0 +1,80 @@
+# hevi-image builds the multi-arch NetBird client images of this branch and pushes them to ghcr.
+name: hevi-image
+
+on:
+  push:
+    branches:
+      - "hevi/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# One run at a time, so two runs cannot both pass the tag check and push the same tag.
+concurrency:
+  group: hevi-image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: ghcr.io/hevioptronics/netbird
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build the binaries and the image context
+        id: ctx
+        run: sh packaging/image/context.sh ctx >> "$GITHUB_OUTPUT"
+
+      # The Dockerfiles run apk add, which needs emulation for arm64.
+      - uses: docker/setup-qemu-action@06116385d9baf250c9f4dcb4858b16962ea869c3 # v4.1.0
+
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+
+      - uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse to overwrite an existing tag
+        env:
+          TAG: ${{ steps.ctx.outputs.tag }}
+        run: |
+          for t in "$TAG" "$TAG-rootless"; do
+            if out=$(docker buildx imagetools inspect "$IMAGE:$t" 2>&1); then
+              echo "::error::$IMAGE:$t exists, bump pkgver in packaging/alpine/APKBUILD"
+              exit 1
+            fi
+            # Any other failure could hide an existing tag.
+            if ! printf '%s\n' "$out" | grep -q 'not found'; then
+              echo "::error::cannot check $IMAGE:$t: $out"
+              exit 1
+            fi
+          done
+
+      - name: Build and push the images
+        env:
+          TAG: ${{ steps.ctx.outputs.tag }}
+          COMMIT: ${{ steps.ctx.outputs.commit }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          for variant in "" "-rootless"; do
+            docker buildx build --platform linux/amd64,linux/arm64 \
+              -f "client/Dockerfile$variant" \
+              --label "org.opencontainers.image.revision=$COMMIT" \
+              --label "org.opencontainers.image.version=$TAG" \
+              --label "org.opencontainers.image.source=$SOURCE" \
+              --tag "$IMAGE:$TAG$variant" \
+              --push ctx
+          done
