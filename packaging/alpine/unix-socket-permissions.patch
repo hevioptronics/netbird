@@ -1,0 +1,40 @@
+the unix socket allows unprivileged users to control the netbird daemon, so
+restrict its permissions.
+
+Link: https://github.com/netbirdio/netbird/issues/1541
+
+diff --git a/client/cmd/service_allow_group_unix.go b/client/cmd/service_allow_group_unix.go
+index 6b263353..6485bf01 100644
+--- a/client/cmd/service_allow_group_unix.go
++++ b/client/cmd/service_allow_group_unix.go
+@@ -14,12 +14,12 @@ import (
+ 	"github.com/netbirdio/netbird/client/internal/ipcauth"
+ )
+ 
+-// Socket modes. openSocketMode is the historical one: any local account may
+-// connect, and what it may then do is decided from its kernel-attested
+-// identity. restrictedSocketMode is what --allow-group installs, where the
+-// kernel refuses the connect() outright for an account outside the group.
++// Socket modes. openSocketMode lets the daemon's owner and group connect, and
++// what they may then do is decided from their kernel-attested identity.
++// restrictedSocketMode is what --allow-group installs, where the kernel
++// refuses the connect() outright for an account outside the group.
+ const (
+-	openSocketMode       os.FileMode = 0666
++	openSocketMode       os.FileMode = 0660
+ 	restrictedSocketMode os.FileMode = 0660
+ 	ownerOnlySocketMode  os.FileMode = 0600
+ )
+diff --git a/client/cmd/service_allow_group_unix_test.go b/client/cmd/service_allow_group_unix_test.go
+index 4295006a..f1d30c75 100644
+--- a/client/cmd/service_allow_group_unix_test.go
++++ b/client/cmd/service_allow_group_unix_test.go
+@@ -178,7 +178,7 @@ func TestListenUnixPrivate_BindsAtTheFinalMode(t *testing.T) {
+ 		allowed []string
+ 		want    os.FileMode
+ 	}{
+-		{name: "unrestricted binds open, so nothing has to widen it later", want: 0666},
++		{name: "unrestricted binds open, so nothing has to widen it later", want: 0660},
+ 		{name: "restricted binds owner-only, for applySocketAccess to hand to the group",
+ 			allowed: []string{"gid:0"}, want: 0600},
+ 	}
