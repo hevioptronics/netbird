@@ -127,7 +127,12 @@ type connContainer struct {
 
 func newConnContainer(log *log.Entry, s *session, peerID messages.PeerID, instanceURL *RelayAddr) *connContainer {
 	ctx, cancel := context.WithCancelCause(context.Background())
-	msgChan := make(chan Msg, s.client.peerQueueSize)
+	queueSize := s.client.peerQueueSize
+	// A Client built without NewClient has no size; an unbuffered queue would drop every message.
+	if queueSize <= 0 {
+		queueSize = defaultPeerQueueSize
+	}
+	msgChan := make(chan Msg, queueSize)
 	cn := &Conn{
 		dstID:       peerID,
 		messageChan: msgChan,
